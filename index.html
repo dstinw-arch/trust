@@ -283,10 +283,28 @@ function restoreKept(){
   document.querySelectorAll('.opt').forEach(b=>{const k=b.dataset.opt;b.disabled=true;if(q.a.includes(k))b.classList.add('ok');else if(k===letter)b.classList.add('ng')});
   $('#after').innerHTML=explainHtml(q,q.a.includes(letter));
 }
-function encodeP(){return 'TQ1.'+btoa(unescape(encodeURIComponent(JSON.stringify(P))))}
-function decodeP(t){t=(t||'').trim().replace(/\s+/g,'');if(!t.startsWith('TQ1.'))throw new Error('x');const o=JSON.parse(decodeURIComponent(escape(atob(t.slice(4)))));if(!o||typeof o.r!=='object')throw new Error('x');return Object.assign({r:{},w:[],mocks:[],p2:{}},o)}
-function exportView(){
-  view={name:'export'};const code=encodeP();const n=Object.keys(P.r).length;
+function encodeP1(){return 'TQ1.'+btoa(unescape(encodeURIComponent(JSON.stringify(P))))}
+const b2s=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return s};
+async function zip(str,mode){const cs=mode==='c'?new CompressionStream('deflate-raw'):new DecompressionStream('deflate-raw');return new Uint8Array(await new Response(new Blob([str]).stream().pipeThrough(cs)).arrayBuffer())}
+async function encodeP(){
+  if(typeof CompressionStream==='undefined')return encodeP1();
+  try{const u=await zip(new TextEncoder().encode(JSON.stringify(P)),'c');return 'TQ2.'+btoa(b2s(u)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+  catch(e){return encodeP1()}
+}
+function chk(o){if(!o||typeof o.r!=='object')throw new Error('x');return Object.assign({r:{},w:[],mocks:[],p2:{}},o)}
+async function decodeP(t){
+  t=(t||'').trim().replace(/\s+/g,'');
+  if(t.startsWith('TQ1.'))return chk(JSON.parse(decodeURIComponent(escape(atob(t.slice(4))))));
+  if(t.startsWith('TQ2.')){
+    if(typeof DecompressionStream==='undefined')throw new Error('old');
+    let b=t.slice(4).replace(/-/g,'+').replace(/_/g,'/');b+='='.repeat((4-b.length%4)%4);
+    const raw=atob(b),u=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)u[i]=raw.charCodeAt(i);
+    return chk(JSON.parse(new TextDecoder().decode(await zip(u,'d'))));
+  }
+  throw new Error('x');
+}
+async function exportView(){
+  view={name:'export'};const code=await encodeP();const n=Object.keys(P.r).length;
   app.innerHTML=`<button class="back" data-act="home">‹ 回首頁</button>
   <div class="card intro"><h2>我的進度碼</h2><p>目前有 ${n} 題的作答紀錄、${P.w.length} 題錯題、${P.mocks.length} 次模擬考。把下面整段複製起來，到另一台裝置的「貼上進度碼匯入」貼上。</p>
   <textarea id="code" readonly style="width:100%;min-height:140px;font:13px/1.4 monospace;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);word-break:break-all">${code}</textarea></div>
@@ -297,7 +315,7 @@ function importView(){
   view={name:'import'};
   app.innerHTML=`<button class="back" data-act="home">‹ 回首頁</button>
   <div class="card intro"><h2>貼上進度碼</h2><p>貼上從另一台裝置複製的進度碼。會跟這台的進度合併，不會把這台的紀錄蓋掉。</p>
-  <textarea id="code" placeholder="TQ1. 開頭的一長串文字" style="width:100%;min-height:140px;font:16px/1.4 monospace;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);word-break:break-all"></textarea>
+  <textarea id="code" placeholder="TQ2.（或 TQ1.）開頭的一串文字" style="width:100%;min-height:140px;font:16px/1.4 monospace;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);word-break:break-all"></textarea>
   <div id="imsg" class="mute" style="margin-top:6px"></div></div>
   <button class="btn wide" data-act="doimport">匯入並合併</button>`;
   window.scrollTo(0,0);
@@ -307,11 +325,11 @@ async function copyCode(){
   try{await navigator.clipboard.writeText(ta.value);toast('已複製進度碼')}
   catch(e){ta.focus();ta.select();ta.setSelectionRange(0,ta.value.length);let ok=false;try{ok=document.execCommand('copy')}catch(x){}toast(ok?'已複製進度碼':'已幫你選取，請長按或按右鍵複製')}
 }
-function doImport(){
+async function doImport(){
   const t=$('#code').value;
-  try{const o=decodeP(t);const before=Object.keys(P.r).length;P=merge(P,o);save();const after=Object.keys(P.r).length;
+  try{const o=await decodeP(t);const before=Object.keys(P.r).length;P=merge(P,o);save();const after=Object.keys(P.r).length;
     app.innerHTML=`<div class="card res"><p class="stem">匯入完成</p><p>作答紀錄 ${before} → ${after} 題，錯題本 ${P.w.length} 題</p></div><button class="btn wide" data-act="home">回首頁</button>`}
-  catch(e){$('#imsg').innerHTML='<span class="fail">這段不是有效的進度碼，請確認整段都有複製到（要是 TQ1. 開頭）。</span>'}
+  catch(e){$('#imsg').innerHTML='<span class="fail">'+(e.message==='old'?'這台瀏覽器版本太舊，無法讀取新版進度碼，請更新瀏覽器後再試。':'這段不是有效的進度碼，請確認整段都有複製到（要是 TQ2. 或 TQ1. 開頭）。')+'</span>'}
 }
 function fmtIntro(t){
   const hl=s=>esc(s).replace(/「([^」]{1,24})」/g,'<b>「$1」</b>').replace(/(新臺幣)?(\d[\d,\.]*\s*(%|億美元|億元|萬元|億|萬|元|個月|個營業日|營業日|年|日|人|天|小時|股|分|題|次|級)?(以上|以下|以內)?)/g,'<mark>$&</mark>');
